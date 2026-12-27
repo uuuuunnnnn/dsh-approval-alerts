@@ -1,11 +1,10 @@
 /**
  * Approval alerts — Host half.
  *
- * Watches the durable approval audit stream (so the alert does not depend on
- * which answerer claims the approval/request waterfall) and asks a small,
- * hidden Windows helper to flash the DeepSeek Harness taskbar button while a
- * permission request is pending. Sound and configuration UI live in the
- * browser half.
+ * Watches the durable approval audit stream and wraps the user-question
+ * waterfall, then asks a small, hidden Windows helper to flash the DeepSeek
+ * Harness taskbar button while a permission request or question is pending.
+ * Sound and configuration UI live in the browser half.
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -21,7 +20,7 @@ export const inject = []
 export const MAX_CUSTOM_SOUND_LENGTH = 420000
 
 export const Config = Schema.object({
-  enabled: Schema.boolean().default(true).description('Enable approval sound and taskbar alerts.').volatile(),
+  enabled: Schema.boolean().default(true).description('Enable permission-request sound and taskbar alerts.').volatile(),
   soundEnabled: Schema.boolean().default(true).description('Play a sound when a permission request appears.').volatile(),
   soundPreset: Schema.union(['chime', 'double', 'soft', 'urgent', 'custom'])
     .default('chime')
@@ -42,6 +41,28 @@ export const Config = Schema.object({
   flashTaskbar: Schema.boolean().default(true)
     .description('Flash the DeepSeek Harness taskbar button on Windows while a request is pending.')
     .volatile(),
+
+  questionEnabled: Schema.boolean().default(true).description('Enable user-question sound and taskbar alerts.').volatile(),
+  questionSoundEnabled: Schema.boolean().default(true).description('Play a sound when a user question appears.').volatile(),
+  questionSoundPreset: Schema.union(['chime', 'double', 'soft', 'urgent', 'custom'])
+    .default('double')
+    .description('Built-in alert sound for user questions, or custom for an uploaded audio clip.')
+    .volatile(),
+  questionVolume: Schema.number().step(1).min(0).max(100)
+    .default(72)
+    .description('User-question alert sound volume, from 0 to 100.')
+    .volatile(),
+  questionCustomSound: Schema.string().max(MAX_CUSTOM_SOUND_LENGTH)
+    .default('')
+    .description('Uploaded custom sound for user questions, stored as an audio data URL.')
+    .volatile(),
+  questionCustomSoundName: Schema.string().max(200)
+    .default('')
+    .description('Original file name of the uploaded user-question sound.')
+    .volatile(),
+  questionFlashTaskbar: Schema.boolean().default(true)
+    .description('Flash the DeepSeek Harness taskbar button on Windows while a user question is pending.')
+    .volatile(),
 })
 
 const HELPER_PATH = fileURLToPath(new URL('./win32/flash-worker.ps1', import.meta.url))
@@ -55,7 +76,7 @@ const FLASH_DELAY_MS = 25
 export function apply(ctx, config) {
   const logger = typeof ctx.logger === 'function' ? ctx.logger('approval-alerts') : console
   const isWindows = process.platform === 'win32'
-  const active = new Set()
+  const pending = { approval: new Set(), question: new Set() }
   let worker
   let flashing = false
   let disposed = false
@@ -64,7 +85,15 @@ export function apply(ctx, config) {
   let stdoutTail = ''
   let startTimer
 
-  const isEnabled = () => config.enabled.get() !== false && config.flashTaskbar.get() !== false
+  function categoryFlashEnabled(category) {
+    if (category === 'approval') return config.enabled.get() !== false && config.flashTaskbar.get() !== false
+    return config.questionEnabled.get() !== false && config.questionFlashTaskbar.get() !== false
+  }
+
+  function hasPendingFlash() {
+    return (pending.approval.size > 0 && categoryFlashEnabled('approval'))
+      || (pending.question.size > 0 && categoryFlashEnabled('question'))
+  }
 
   function powershellPath() {
     const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows'
@@ -167,11 +196,11 @@ export function apply(ctx, config) {
 
   /** Start after a short settle window so an auto-decided ask does not flash. */
   function scheduleFlash(delay = FLASH_DELAY_MS) {
-    if (disposed || !isWindows || active.size === 0 || !isEnabled()) return
+    if (disposed || !isWindows || !hasPendingFlash()) return
     clearStartTimer()
     startTimer = setTimeout(() => {
       startTimer = undefined
-      if (disposed || active.size === 0 || !isEnabled()) return
+      if (disposed || !hasPendingFlash()) return
       startFlash()
     }, delay)
     startTimer.unref?.()
@@ -185,7 +214,7 @@ export function apply(ctx, config) {
   }
 
   function syncFlash() {
-    if (active.size === 0 || !isEnabled()) {
+    if (!hasPendingFlash()) {
       stopFlash()
       return
     }
@@ -196,13 +225,28 @@ export function apply(ctx, config) {
   // records even when a browser Remote listener owns the answerer waterfall.
   ctx.on('session/event', (_session, event) => {
     if (event?.type === 'approval/asked') {
-      active.add(event.data.id)
-      if (isEnabled()) scheduleFlash()
+      pending.approval.add(event.data.id)
+      if (categoryFlashEnabled('approval')) scheduleFlash()
     } else if (event?.type === 'approval/decided') {
-      active.delete(event.data.id)
-      if (active.size === 0) stopFlash()
+      pending.approval.delete(event.data.id)
+      if (!hasPendingFlash()) stopFlash()
     }
   })
+
+  // The user-question seam has no durable asked/decided records. Its request
+  // waterfall is the equivalent start/end boundary: wrap it before the UI
+  // answerer claims the request, and always delegate with next().
+  ctx.on('user-questions/request', async (_request, next) => {
+    const token = Symbol('question-wait')
+    pending.question.add(token)
+    if (categoryFlashEnabled('question')) scheduleFlash()
+    try {
+      return await next()
+    } finally {
+      pending.question.delete(token)
+      if (!hasPendingFlash()) stopFlash()
+    }
+  }, { prepend: true })
 
   ctx.on('loader/volatile-update', () => {
     syncFlash()
@@ -211,7 +255,8 @@ export function apply(ctx, config) {
   ctx.effect(() => async () => {
     disposed = true
     clearStartTimer()
-    active.clear()
+    pending.approval.clear()
+    pending.question.clear()
     flashing = false
     const child = worker
     worker = undefined

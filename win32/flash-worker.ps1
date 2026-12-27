@@ -54,6 +54,9 @@ public static class DshApprovalAlertsFlash
     private static extern bool IsWindowVisible(IntPtr hWnd);
 
     [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
     private static extern bool IsWindow(IntPtr hWnd);
 
     [DllImport("user32.dll")]
@@ -94,7 +97,10 @@ public static class DshApprovalAlertsFlash
             if (!GetWindowRect(hWnd, out rect)) return true;
             long width = (long)rect.Right - rect.Left;
             long height = (long)rect.Bottom - rect.Top;
-            if (width < 200 || height < 150) return true;
+            // A minimized window can report a tiny/off-screen rectangle. Its
+            // taskbar button still exists and is exactly where the flash is
+            // most useful, so only size-filter non-minimized windows.
+            if (!IsIconic(hWnd) && (width < 200 || height < 150)) return true;
 
             // First preference: a visible top-level window owned by the
             // Desktop Host's parent process (the normal Electron layout).
