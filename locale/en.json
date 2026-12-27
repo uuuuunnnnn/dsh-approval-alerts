@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Approval alerts",
+    "description": "Plays a customizable sound and flashes the Windows taskbar button when DSH asks for permission. After installing, open Approval alerts on the Plugins page to choose the sound and adjust volume, switches, and other options."
+  }
+}

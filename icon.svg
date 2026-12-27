@@ -1,0 +1,13 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="18" cy="5.8" r="2" fill="#F5A234"/>
+  <path d="M18 8.2C13.55 8.2 10.25 11.55 10.25 16.05V19.2C10.25 21.65 9.35 23.45 7.75 24.95C7.05 25.6 7.5 26.8 8.45 26.8H27.55C28.5 26.8 28.95 25.6 28.25 24.95C26.65 23.45 25.75 21.65 25.75 19.2V16.05C25.75 11.55 22.45 8.2 18 8.2Z" fill="url(#al-bell-fill)"/>
+  <path d="M15.1 28.3H20.9C20.75 30.05 19.55 31.2 18 31.2C16.45 31.2 15.25 30.05 15.1 28.3Z" fill="#D45F24"/>
+  <path d="M5.4 14.3C3.8 16.7 3.8 19.3 5.4 21.7" stroke="#4D6BFE" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M30.6 14.3C32.2 16.7 32.2 19.3 30.6 21.7" stroke="#4D6BFE" stroke-width="2.4" stroke-linecap="round"/>
+  <defs>
+    <linearGradient id="al-bell-fill" x1="12" y1="9" x2="25.5" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFBE55"/>
+      <stop offset="1" stop-color="#E9722F"/>
+    </linearGradient>
+  </defs>
+</svg>
